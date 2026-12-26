@@ -12,3 +12,5 @@ ui-error.txt
 .env
 .env.*
 !.env.example
+history.tsv*
+last-levels.xml*

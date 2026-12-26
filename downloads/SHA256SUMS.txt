@@ -1,2 +1,2 @@
-0e72033b60a8b94bce01df801a8d087085b1aec85103f10d41512cce2d4e5e9e  WirelessBatteryPanel.exe
-203f12abc4bbe66d3a5cf62801c30984394ecc30f9d03dec9e377398d1882447  wireless-battery-panel-v2.13.0-win-x64.zip
+e6ed30bc1f5fa0ea488360e07a54123a388f70dfc48fc328f428cda472d33f49  WirelessBatteryPanel.exe
+ab6d9f6634ca0c08d48fead6af10283ae64b1bafe8c0f21aa2206b46234a683e  wireless-battery-panel-v2.16.4-win-x64.zip

@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.IO;
+using System.Linq;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Runtime.InteropServices;
@@ -14,8 +15,8 @@ using Microsoft.Win32;
 [assembly:System.Reflection.AssemblyTitle("无线设备电量")]
 [assembly:System.Reflection.AssemblyProduct("无线设备电量")]
 [assembly:System.Reflection.AssemblyDescription("键盘、鼠标及蓝牙设备电量总览")]
-[assembly:System.Reflection.AssemblyVersion("2.13.0.0")]
-[assembly:System.Reflection.AssemblyFileVersion("2.13.0.0")]
+[assembly:System.Reflection.AssemblyVersion("2.16.4.0")]
+[assembly:System.Reflection.AssemblyFileVersion("2.16.4.0")]
 
 static class AppStorage {
     public static string Root {
@@ -29,7 +30,10 @@ static class AppStorage {
 }
 public class Preferences {
     public string SelectedDeviceId="hi98";
+    public string KeyboardModel="";
+    public List<DeviceNameAlias> DeviceNames=new List<DeviceNameAlias>();
     public int X=-1,Y=-1,Scale=100,Opacity=100,Threshold=20,TrayStyle=3,TrayDesignVersion=0;
+    public bool Separate;public int Theme=0,RefreshMode=0;public List<string> Order=new List<string>();
     public bool Locked,TrayOnly,LowAlerted;
     static string PathName {get{return AppStorage.Settings;}}
     public static Preferences Load() {
@@ -75,68 +79,11 @@ sealed class DarkMenuRenderer : ToolStripProfessionalRenderer {
 }
 
 static class TrayArtwork {
-    static readonly string[] PixelDigits={"111101101101111","010110010010111","111001111100111","111001111001111","101101111001001","111100111001111","111100111101111","111001001001001","111101111101111","111101111001111"};
-    static void PixelNumber(Graphics g,int size,int row,int? number,Color ink) {
-        string text=number.HasValue?number.Value.ToString():"--";
-        int cell=Math.Max(1,Math.Min((int)(size*.72)/(text.Length*4-1),(int)(size*.38)/5)),width=(text.Length*4-1)*cell;
-        int x=(int)Math.Round(size*.57-width/2.0),y=(int)Math.Round(size*(row==0?.25:.75)-2.5*cell);
-        var smoothing=g.SmoothingMode;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.None;
-        using(var brush=new SolidBrush(ink))for(int n=0;n<text.Length;n++)for(int py=0;py<5;py++)for(int px=0;px<3;px++){
-            bool on=text[n]=='-'?py==2:PixelDigits[text[n]-'0'][py*3+px]=='1';
-            if(on)g.FillRectangle(brush,x+(n*4+px)*cell,y+py*cell,cell,cell);
-        }
-        g.SmoothingMode=smoothing;
-    }
     public static bool LightTaskbar() {
         try{using(var k=Registry.CurrentUser.OpenSubKey("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"))return k!=null&&Convert.ToInt32(k.GetValue("SystemUsesLightTheme",0))==1;}catch{return false;}
     }
     public static Bitmap Render(int size,int? percent,int threshold,int style,bool light,int? second=null,bool dual=false) {
-        var bitmap=new Bitmap(size,size);float unit=size/16f;
-        if(dual){using(var g=Graphics.FromImage(bitmap)){
-            g.Clear(Color.Transparent);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using(var outline=DrawingStyle.Round(new RectangleF(.3f*unit,.3f*unit,size-.6f*unit,size-.6f*unit),2.5f*unit)){
-            using(var background=new SolidBrush(Color.FromArgb(247,250,253)))g.FillPath(background,outline);
-            for(int row=0;row<2;row++){
-                int? number=row==0?percent:second;
-                Color ink=!number.HasValue?Color.FromArgb(134,146,158):number<=10?Color.FromArgb(190,45,62):threshold>0&&number<=threshold?Color.FromArgb(151,91,0):Color.FromArgb(32,43,55);
-                Color marker=!number.HasValue?Color.FromArgb(168,180,192):number<=10?Color.FromArgb(229,78,96):threshold>0&&number<=threshold?Color.FromArgb(225,160,42):row==0?Color.FromArgb(24,169,137):Color.FromArgb(61,127,225);
-                using(var mark=DrawingStyle.Round(new RectangleF(1.3f*unit,(row*7.5f+2.1f)*unit,1.25f*unit,4.3f*unit),.6f*unit))using(var fill=new SolidBrush(marker))g.FillPath(fill,mark);
-                PixelNumber(g,size,row,number,ink);
-            }
-            using(var border=new Pen(light?Color.FromArgb(130,149,167):Color.FromArgb(215,226,237),.45f*unit))g.DrawPath(border,outline);
-            }
-        }return bitmap;}
-        using(var g=Graphics.FromImage(bitmap)) {
-            g.Clear(Color.Transparent);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            Color ink=percent.HasValue?(percent<=10?Color.FromArgb(244,84,84):threshold>0&&percent<=threshold?Color.FromArgb(240,160,32):light?Color.FromArgb(25,35,45):Color.White):light?Color.FromArgb(95,105,115):Color.FromArgb(175,185,195);
-            if(style==3) {
-                Color badge=percent.HasValue?(percent<=10?Color.FromArgb(244,84,84):threshold>0&&percent<=threshold?Color.FromArgb(245,182,65):Color.FromArgb(109,231,194)):Color.FromArgb(162,177,195);
-                using(var shape=DrawingStyle.Round(new RectangleF(0,0,size,size),3*unit))using(var fill=new SolidBrush(badge))g.FillPath(fill,shape);
-                ink=Color.FromArgb(18,37,36);
-            }
-            using(var brush=new SolidBrush(ink)) {
-                if(style==2) {
-                    using(var pen=new Pen(ink,Math.Max(1,unit)))g.DrawRectangle(pen,unit,4*unit,12*unit,8*unit);
-                    g.FillRectangle(brush,14*unit,6*unit,unit,4*unit);
-                    if(percent.HasValue)g.FillRectangle(brush,3*unit,6*unit,9*unit*percent.Value/100f,4*unit);
-                    else g.FillRectangle(brush,6*unit,7*unit,3*unit,2*unit);
-                } else {
-                    // Fit actual glyph outlines: avoids the large font padding that made v1.4 tiny.
-                    using(var path=new System.Drawing.Drawing2D.GraphicsPath())using(var family=new FontFamily("Arial"))using(var format=(StringFormat)StringFormat.GenericTypographic.Clone()) {
-                        path.AddString(percent.HasValue?percent.Value.ToString():"--",family,(int)FontStyle.Bold,32,PointF.Empty,format);
-                        var bounds=path.GetBounds();float availableHeight=(style==1?11:14)*unit;
-                        float scale=Math.Min((style==3?13:14)*unit/bounds.Width,availableHeight/bounds.Height);
-                        using(var transform=new System.Drawing.Drawing2D.Matrix(scale,0,0,scale,(size-bounds.Width*scale)/2-bounds.X*scale,(availableHeight-bounds.Height*scale)/2+unit-bounds.Y*scale)){path.Transform(transform);}
-                        g.FillPath(brush,path);
-                    }
-                    if(style==1) {
-                        using(var muted=new SolidBrush(light?Color.FromArgb(160,165,170):Color.FromArgb(80,90,100)))g.FillRectangle(muted,unit,14*unit,14*unit,unit);
-                        if(percent.HasValue)g.FillRectangle(brush,unit,14*unit,14*unit*percent.Value/100f,unit);
-                    }
-                }
-            }
-        }
-        return bitmap;
+        var bitmap=new Bitmap(size,size);using(var g=Graphics.FromImage(bitmap)){if(style>=4)TrayFace.Desktop(g,size,percent,second,dual,threshold,style,light,0,0);else TrayFace.Draw(g,size,percent,second,dual,threshold,style,light);}        return bitmap;
     }
     public static Icon Create(int? percent,int threshold,int style,bool light,int? second=null,bool dual=false) {
         int[] sizes={16,20,24,32,40,48,64};var frames=new List<byte[]>();
@@ -168,7 +115,7 @@ sealed class DevicePicker : Control {
         popup.Closed+=(s,e)=>popup.Dispose();popup.Show(this,new Point(0,Height+3));
     }
     protected override void OnPaint(PaintEventArgs e) {
-        var g=e.Graphics;g.Clear(Parent==null?Color.FromArgb(20,28,40):Parent.BackColor);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var g=e.Graphics;g.Clear(Parent==null?Color.FromArgb(14,21,34):Parent.BackColor);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using(var round=DrawingStyle.Round(new RectangleF(0,0,Width,Height),6))using(var fill=new SolidBrush(hover?Color.FromArgb(44,64,82):Color.FromArgb(29,43,59)))g.FillPath(fill,round);
         TextRenderer.DrawText(g,SelectedItem==null?"选择设备":SelectedItem.ToString(),Font,new Rectangle(7,0,Width-29,Height),Color.FromArgb(224,237,247),TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
         using(var pen=new Pen(Color.FromArgb(143,185,193),1.4f)){g.DrawLines(pen,new[]{new PointF(Width-17,Height*.43f),new PointF(Width-13,Height*.6f),new PointF(Width-9,Height*.43f)});}
@@ -177,8 +124,9 @@ sealed class DevicePicker : Control {
 
 sealed class DeviceEntry {
     public string Id,Name,Transport,Note;
+    public string AutomaticName,NameKey;
     public string ContainerId,BatterySource="Windows 上报";
-    public bool IsG3m,ChargeViaUsb;
+    public bool IsG3m,ChargeViaUsb,IsLogitech;
     public string ChargeText;
     public int? WindowsChargeState;
     public string ReaderPath;
@@ -382,8 +330,8 @@ static class DeviceInventory {
                 if(!wireless)continue;
                 string id=primary?"hi98":Identity(d,"System.Devices.ContainerId","usb:");
                 string readerPath=g3m&&Receiver.IsG3mInterface(d.Id)?d.Id:null;
-                DeviceEntry prior;if(entries.TryGetValue(id,out prior)){if(readerPath!=null)prior.ReaderPath=readerPath;if(standard!=null&&!prior.StandardPaths.Exists(p=>String.Equals(p,d.Id,StringComparison.OrdinalIgnoreCase)))prior.StandardPaths.Add(d.Id);if(!primary||prior.Connected==true)continue;}
-                var added=new DeviceEntry {Id=id,IsG3m=g3m,WindowsChargeState=ChargeStatus.WindowsValue(Property(d,ChargeKey)),ChargeText=ChargeStatus.WindowsText(ChargeStatus.WindowsValue(Property(d,ChargeKey))),Name=primary?"HI98 Pro":name,Transport=g3m?(d.Id.IndexOf("pid_706b",StringComparison.OrdinalIgnoreCase)>=0?"USB 有线":"2.4G"):primary||lower.Contains("2.4")?"2.4G":standard!=null?"USB HID":"USB 无线接收器",Connected=null,Note=primary||g3m?"已适配电量读取":standard!=null?"已声明标准 HID 电量，等待查询":"接收器已插入 · 电量暂不支持",ReaderPath=readerPath};
+                DeviceEntry prior;if(entries.TryGetValue(id,out prior)){if(primary&&KeyboardIdentity.Resolve(name)!=KeyboardIdentity.Resolve(null))prior.Name=KeyboardIdentity.Resolve(name);if(readerPath!=null)prior.ReaderPath=readerPath;if(standard!=null&&!prior.StandardPaths.Exists(p=>String.Equals(p,d.Id,StringComparison.OrdinalIgnoreCase)))prior.StandardPaths.Add(d.Id);if(!primary||prior.Connected==true)continue;}
+                var added=new DeviceEntry {Id=id,NameKey=Identity(d,"System.Devices.ContainerId","usb:"),IsG3m=g3m,WindowsChargeState=ChargeStatus.WindowsValue(Property(d,ChargeKey)),ChargeText=ChargeStatus.WindowsText(ChargeStatus.WindowsValue(Property(d,ChargeKey))),Name=primary?KeyboardIdentity.Resolve(name):name,Transport=g3m?(d.Id.IndexOf("pid_706b",StringComparison.OrdinalIgnoreCase)>=0?"USB 有线":"2.4G"):primary||lower.Contains("2.4")?"2.4G":standard!=null?"USB HID":"USB 无线接收器",Connected=null,Note=primary||g3m?"已适配电量读取":standard!=null?"已声明标准 HID 电量，等待查询":"接收器已插入 · 电量暂不支持",ReaderPath=readerPath};
                 if(standard!=null)added.StandardPaths.Add(d.Id);entries[id]=added;
             }
             result.UsbOk=true;
@@ -406,18 +354,20 @@ static class DeviceInventory {
                 if(!entry.StandardPaths.Exists(p=>String.Equals(p,path,StringComparison.OrdinalIgnoreCase)))entry.StandardPaths.Add(path);
             }
         }catch {result.Warning+=(result.Warning.Length>0?"；":"")+"标准 HID 补充扫描暂不可用";}
-        if(!entries.ContainsKey("hi98"))entries["hi98"]=new DeviceEntry {Id="hi98",Name="HI98 Pro",Transport="2.4G",Connected=false,Note="未检测到接收器"};
+        if(!entries.ContainsKey("hi98"))entries["hi98"]=new DeviceEntry {Id="hi98",Name=KeyboardIdentity.Resolve(null),Transport="2.4G",Connected=false,Note="未检测到接收器"};
         result.Devices.AddRange(entries.Values);result.Devices.Sort((a,b)=>a.Id==b.Id?0:a.Id=="hi98"?-1:b.Id=="hi98"?1:String.Compare(a.Name,b.Name,StringComparison.CurrentCulture));cached=result;return result;
     }
-    public static ConnectionMonitor.Status Read(bool force) {
+    static string lastKeyboard;
+    public static ConnectionMonitor.Status Read(bool force,HashSet<string> targets=null) {
+        bool all=force&&(targets==null||targets.Contains("scan"));
         LastChargingDiagnostic="";
         var discovered=Get(force);var inventory=new InventorySnapshot {Scanned=discovered.Scanned,BluetoothOk=discovered.BluetoothOk,UsbOk=discovered.UsbOk,Warning=discovered.Warning};
         foreach(var original in discovered.Devices) {
-            var d=new DeviceEntry {Id=original.Id,IsG3m=original.IsG3m,ChargeText=original.ChargeText,WindowsChargeState=original.WindowsChargeState,ContainerId=original.ContainerId,BatterySource=original.BatterySource,Name=original.Name,Transport=original.Transport,Note=original.Note,Connected=original.Connected,Percent=original.Percent,ReaderPath=original.ReaderPath};
+            var d=new DeviceEntry {Id=original.Id,NameKey=original.NameKey,IsG3m=original.IsG3m,ChargeText=original.ChargeText,WindowsChargeState=original.WindowsChargeState,ContainerId=original.ContainerId,BatterySource=original.BatterySource,Name=original.Name,Transport=original.Transport,Note=original.Note,Connected=original.Connected,Percent=original.Percent,ReaderPath=original.ReaderPath};
             d.StandardPaths.AddRange(original.StandardPaths);
             if(d.ReaderPath!=null) {
                 MouseSample sample;if(!mouseSamples.TryGetValue(d.Id,out sample))mouseSamples[d.Id]=sample=new MouseSample();
-                if(force||DateTime.UtcNow>=sample.Next) {
+                if(all||(targets!=null&&targets.Contains(d.Id))||DateTime.UtcNow>=sample.Next) {
                     try{sample.Value=Receiver.ReadG3m(d.ReaderPath);sample.Sampled=DateTime.Now;sample.Note="设备上报电量";sample.Next=DateTime.UtcNow.AddSeconds(G3mPresentation.Charge(sample.Value,d.Transport=="USB 有线")=="正在充电"?10:30);}
                     catch(IOException){sample.Value=null;sample.Note="设备暂未响应，请唤醒后刷新";sample.Next=DateTime.UtcNow.AddSeconds(10);}
                 }
@@ -426,13 +376,17 @@ static class DeviceInventory {
                 LastChargingDiagnostic+=d.Transport+": "+(sample.Value==null?"无响应":sample.Value.Percent+"%, flags="+sample.Value.Flags+", "+(d.ChargeText??"无充电标记"))+"; ";
             }
             else if(d.Id!="hi98"&&d.StandardPaths.Count>0){
-                var samples=new List<StandardHidBattery.Sample>();foreach(var path in d.StandardPaths)samples.Add(StandardHidBattery.Read(path,force));
+                var samples=new List<StandardHidBattery.Sample>();foreach(var path in d.StandardPaths)samples.Add(StandardHidBattery.Read(path,all));
                 var sample=StandardHidBattery.Merge(samples);d.Percent=sample.Percent;d.SampledAt=sample.At;d.Note=sample.Note;d.BatterySource="标准 HID 上报";
             }
             inventory.Devices.Add(d);
         }
+        try{LogitechBattery.Apply(inventory.Devices,all||inventory.Devices.Any(d=>targets!=null&&targets.Contains(d.Id)&&d.IsLogitech));}catch{inventory.Warning+="；罗技 HID++ 扫描暂不可用";}
         var visible=G3mPresentation.Visible(inventory.Devices);inventory.Devices.Clear();inventory.Devices.AddRange(visible);
-        var primary=ConnectionMonitor.Read(force);primary.ChargeText=ChargeStatus.Keyboard(primary.Battery);primary.Inventory=inventory;return primary;
+        var keyboard=inventory.Devices.Find(d=>d.Id=="hi98");
+        string identity=keyboard==null?null:keyboard.NameKey??keyboard.ContainerId;
+        bool replacement=identity!=lastKeyboard;lastKeyboard=identity;
+        var primary=ConnectionMonitor.Read(all||replacement||(targets!=null&&targets.Contains("hi98")));primary.ChargeText=ChargeStatus.Keyboard(primary.Battery);primary.Inventory=inventory;return primary;
     }
 }
 static class G3mPresentation {
@@ -464,7 +418,7 @@ static class ConnectionMonitor {
     // Display the device-reported percentage; it is not a calibrated capacity measurement.
     public static string DisplayPercent(Receiver.Reading reading) {return reading==null?"--":reading.Percent+"%";}
     public static string LastRaw="尚无报文";
-    public sealed class Status { public string Connection, Detail, ChargeText; public Receiver.Reading Battery; public int Tone; public bool Fresh; public InventorySnapshot Inventory;public DateTime SampleTime;public string Source="设备上报",DeviceName="HI98 Pro"; }
+    public sealed class Status { public string Connection, Detail, ChargeText; public Receiver.Reading Battery; public int Tone; public bool Fresh,IsLast; public InventorySnapshot Inventory;public DateTime SampleTime;public string Source="设备上报",DeviceName="LEOBOG 键盘"; }
     static Receiver.Reading cached;
     static DateTime nextRead, sampled;
     public static DateTime SampledAt {get{return sampled;}}
@@ -488,10 +442,10 @@ static class ConnectionMonitor {
         try {
             if(!Receiver.IsPresent()) {cached=null;nextRead=DateTime.MinValue;return new Status {Connection=bluetoothChecked?"未检测到连接":"连接状态暂不可用",Detail="检查键盘电源或蓝牙连接",Tone=bluetoothChecked?0:2};}
             if(!force && DateTime.UtcNow<nextRead) {
-                return new Status {Connection=cached==null?"2.4G · 连接未确认":"2.4G · 最近读取正常",Detail=cached==null?"休眠或暂未响应 · 右键可刷新":"设备上报 · "+sampled.ToString("HH:mm:ss"),Battery=cached,Tone=cached==null?2:1};
+                return new Status {Connection=cached==null?"2.4G · 连接未确认":"2.4G · 最近读取正常",Detail=cached==null?"休眠或暂未响应 · 右键可刷新":"设备上报 · "+sampled.ToString("HH:mm:ss"),Battery=cached,SampleTime=sampled,Tone=cached==null?2:1};
             }
             cached=Receiver.Read();LastRaw=cached.Raw;sampled=DateTime.Now;failures=0;nextRead=DateTime.UtcNow.AddSeconds(ChargeStatus.Keyboard(cached)!=null?10:30);
-            return new Status {Connection="2.4G · 接收器已响应",Detail="设备上报 · "+sampled.ToString("HH:mm:ss"),Battery=cached,Tone=1,Fresh=true};
+            return new Status {Connection="2.4G · 接收器已响应",Detail="设备上报 · "+sampled.ToString("HH:mm:ss"),Battery=cached,SampleTime=sampled,Tone=1,Fresh=true};
         } catch(IOException e) {
             cached=null;failures++;nextRead=DateTime.UtcNow.AddSeconds(10);
             bool missing=e.Message=="未找到 2.4G 接收器";
@@ -649,9 +603,9 @@ sealed class ReadCoordinator {
     readonly Func<bool,ConnectionMonitor.Status> reader;
     Task<ConnectionMonitor.Status> pending;
     public ReadCoordinator(Func<bool,ConnectionMonitor.Status> reader){this.reader=reader;}
-    public async Task<ConnectionMonitor.Status> Read(bool force,int timeoutMilliseconds=8000) {
+    public async Task<ConnectionMonitor.Status> Read(bool force,int timeoutMilliseconds=8000,HashSet<string> targets=null) {
         if(pending!=null&&!pending.IsCompleted)throw new IOException("上次读取仍在结束，请稍后再试");
-        pending=Task.Run(()=>reader(force));var current=pending;
+        pending=Task.Run(()=>reader==null?DeviceInventory.Read(force,targets):reader(force));var current=pending;
         // Observe late faults after a timeout without starting another native read on top of it.
         var observation=current.ContinueWith(t=>{var ignored=t.Exception;},CancellationToken.None,TaskContinuationOptions.OnlyOnFaulted|TaskContinuationOptions.ExecuteSynchronously,TaskScheduler.Default);
         if(await Task.WhenAny(current,Task.Delay(timeoutMilliseconds))!=current)throw new TimeoutException("刷新超时，请稍后重试");
@@ -671,10 +625,29 @@ sealed class RefreshIconButton : Button {
     protected override void OnMouseUp(MouseEventArgs e){pressed=false;base.OnMouseUp(e);Invalidate();}
     protected override void OnPaint(PaintEventArgs e) {
         // Do not invoke the native Button painter: it adds a persistent dotted focus box.
-        var g=e.Graphics;g.Clear(Parent==null?Color.FromArgb(20,28,40):Parent.BackColor);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        float w=Width;Color background=pressed?Color.FromArgb(52,80,95):hover&&Enabled?Color.FromArgb(44,66,83):Color.FromArgb(32,47,63);
-        using(var shape=DrawingStyle.Round(new RectangleF(0,0,Width,Height),8*w/28))using(var fill=new SolidBrush(background))g.FillPath(fill,shape);
-        using(var pen=new Pen(Color.FromArgb(109,231,194),Math.Max(1.2f,w/18f))){pen.EndCap=System.Drawing.Drawing2D.LineCap.ArrowAnchor;g.DrawArc(pen,w*.27f,w*.27f,w*.46f,w*.46f,IsSpinning()?Rotation():30,IsSpinning()?255:290);}
+        var g=e.Graphics;g.Clear(Parent==null?Color.FromArgb(14,21,34):Parent.BackColor);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        bool spinning=IsSpinning(),down=pressed&&Enabled;
+        var ink=spinning||hover||down?PanelArt.Mint:PanelArt.Ink;
+        float scale=Math.Min(Width,Height)/32f;
+        var saved=g.Save();
+        g.TranslateTransform((Width-1)/2f,(Height-1)/2f);
+        g.ScaleTransform(scale,scale);
+        if(spinning||hover||down){
+            using(var wash=new SolidBrush(Color.FromArgb(down?48:spinning?31:24,PanelArt.Mint)))
+                g.FillEllipse(wash,-15,-15,30,30);
+        }
+        if(down)g.ScaleTransform(.90f,.90f);
+        if(spinning)g.RotateTransform(Rotation()-30);
+        using(var pen=new Pen(ink,1.85f)){
+            pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+            pen.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+            for(int half=0;half<2;half++){
+                g.DrawBezier(pen,-8f,-1.8f,-6.4f,-8.9f,2.4f,-10.8f,7.9f,-3f);
+                g.DrawLines(pen,new[]{new PointF(7.9f,-7.7f),new PointF(7.9f,-3f),new PointF(3.2f,-3f)});
+                g.RotateTransform(180);
+            }
+        }
+        g.Restore(saved);
     }
 }
 
@@ -683,7 +656,7 @@ sealed class OverviewItem {
     public string Name;
     public string Transport;
     public ConnectionMonitor.Status Status;
-    public bool? Online;
+    public bool? Online;public bool Pending;
 }
 sealed class DevicePresence {
     sealed class Record {public OverviewItem Item;public long? OfflineSince;public bool Hidden;}
@@ -694,7 +667,7 @@ sealed class DevicePresence {
             string id=item.Id??item.Name;seen.Add(id);Record r;
             if(!records.TryGetValue(id,out r)){r=new Record();records.Add(id,r);}
             r.Item=item;
-            if(item.Online==true){r.OfflineSince=null;r.Hidden=false;}
+            if(item.Online==true||item.Status!=null&&item.Status.IsLast){r.OfflineSince=null;r.Hidden=false;}
             else if(item.Online==false&&!r.OfflineSince.HasValue)r.OfflineSince=now;
         }
         var visible=new List<OverviewItem>();
@@ -737,67 +710,86 @@ sealed class DeviceTray : IDisposable {
     public readonly NotifyIcon Notify=new NotifyIcon();
     Icon artwork;int? percent;int threshold=-1,style=-1;bool light;
     public int? Percent {get{return percent;}}
+    readonly System.Windows.Forms.Timer pulse=new System.Windows.Forms.Timer{Interval=160};
+    readonly List<Icon> frames=new List<Icon>();int tick;bool active;
+    public DeviceTray(){pulse.Tick+=(s,e)=>{if(frames.Count==0)return;tick=(tick+1)%16;Notify.Icon=frames[8-Math.Abs(8-tick)];};}
+    void ClearFrames(){pulse.Stop();foreach(var icon in frames)icon.Dispose();frames.Clear();tick=0;}
     public void Update(OverviewItem item,int alert,int design) {
         int? next=item.Status.Battery==null?(int?)null:item.Status.Battery.Percent;bool theme=TrayArtwork.LightTaskbar();
-        if(artwork==null||percent!=next||threshold!=alert||style!=design||light!=theme){
+        bool charging=design>=4&&next.HasValue&&item.Status.ChargeText=="正在充电";if(artwork==null||active!=charging||percent!=next||threshold!=alert||style!=design||light!=theme){
             var icon=TrayArtwork.Create(next,alert,design,theme);Notify.Icon=icon;if(artwork!=null)artwork.Dispose();artwork=icon;
-            percent=next;threshold=alert;style=design;light=theme;
+            percent=next;threshold=alert;style=design;light=theme;ClearFrames();active=charging;
+            if(active){for(int i=0;i<=8;i++)frames.Add(BatteryWindow.Frame(next,null,false,alert,design,theme,1,i));pulse.Start();}
         }
-        string text=item.Name+" · "+(next.HasValue?next+"%":"--")+" · "+item.Status.Connection;
+        string text=item.Name+" · "+(next.HasValue?next+"%":"--")+" · "+(item.Status.IsLast?item.Status.Source:item.Status.Connection);
         Notify.Text=text.Length>63?text.Substring(0,60)+"…":text;Notify.Visible=true;
     }
-    public void Dispose(){Notify.Visible=false;Notify.Dispose();if(artwork!=null)artwork.Dispose();}
+    public void Dispose(){Notify.Visible=false;Notify.Dispose();ClearFrames();pulse.Dispose();if(artwork!=null)artwork.Dispose();}
 }
 sealed class DeviceOverview : ScrollableControl {
+    [DllImport("uxtheme.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern int SetWindowTheme(IntPtr window,string theme,string id);
+    protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);SetWindowTheme(Handle,"DarkMode_Explorer",null);}
     public readonly List<OverviewItem> Cards=new List<OverviewItem>();
+    public event Action<string,string> NameCommitted;
+    readonly TextBox nameEditor=new TextBox();string editingId;
+    public bool EditingName {get{return editingId!=null;}}
+    public string EditingText {get{return nameEditor.Text;}set{nameEditor.Text=value;}}
     public float ScaleFactor=1;
     public int Threshold=20;
     readonly System.Windows.Forms.Timer chargeAnimation=new System.Windows.Forms.Timer();
+    int hoverIndex=-1;
+    readonly Dictionary<string,float> starts=new Dictionary<string,float>();
+    DateTime tween;
+    protected override void OnMouseMove(MouseEventArgs e){
+        base.OnMouseMove(e);int index=(int)((e.Y-AutoScrollPosition.Y)/(116*ScaleFactor));
+        if(index!=hoverIndex){hoverIndex=index;Invalidate();}
+    }
+    protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hoverIndex=-1;Invalidate();}
     public float ChargePhase;public int ChargeTicks;
     public bool ChargeAnimating {get{return chargeAnimation.Enabled;}}
-    public DeviceOverview(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);AutoScroll=true;BackColor=Color.FromArgb(20,28,40);TabStop=true;chargeAnimation.Interval=40;chargeAnimation.Tick+=(s,e)=>{ChargePhase=(ChargePhase+.025f)%1;ChargeTicks++;Invalidate();};}
-    void UpdateAnimation(){if(Visible&&Cards.Exists(c=>c.Status.ChargeText=="正在充电"))chargeAnimation.Start();else chargeAnimation.Stop();}
+    public DeviceOverview(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);AutoScroll=true;BackColor=Color.FromArgb(14,21,34);TabStop=true;chargeAnimation.Interval=50;chargeAnimation.Tick+=(s,e)=>{ChargePhase=(ChargePhase+.025f)%1;ChargeTicks++;if(starts.Count>0&&(DateTime.UtcNow-tween).TotalMilliseconds>=450){starts.Clear();UpdateAnimation();}Invalidate();};
+        nameEditor.Visible=false;nameEditor.BorderStyle=BorderStyle.None;nameEditor.BackColor=Color.FromArgb(35,55,66);nameEditor.ForeColor=Color.FromArgb(170,255,228);nameEditor.MaxLength=40;nameEditor.AccessibleName="设备名称，Enter 保存，Esc 取消";Controls.Add(nameEditor);
+        nameEditor.KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Enter||e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;FinishNameEdit(e.KeyCode==Keys.Enter);}};
+        nameEditor.LostFocus+=(s,e)=>FinishNameEdit(true);
+    }
+    void UpdateAnimation(){if(Visible&&(starts.Count>0||Cards.Exists(c=>c.Status.ChargeText=="正在充电")))chargeAnimation.Start();else chargeAnimation.Stop();}
     protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);UpdateAnimation();}
     protected override void Dispose(bool disposing){if(disposing)chargeAnimation.Dispose();base.Dispose(disposing);}
-    public void SetCards(List<OverviewItem> cards){Cards.Clear();Cards.AddRange(cards);UpdateScroll();UpdateAnimation();Invalidate();}
+    public void SetCards(List<OverviewItem> cards){
+        starts.Clear();tween=DateTime.UtcNow;
+        if(Visible)foreach(var next in cards){
+            if(next.Id==null||next.Status.Battery==null)continue;
+            var prev=Cards.Find(c=>c.Id==next.Id);
+            if(prev!=null&&prev.Status.Battery!=null&&prev.Status.Battery.Percent!=next.Status.Battery.Percent)starts[next.Id]=prev.Status.Battery.Percent;
+        }
+        Cards.Clear();Cards.AddRange(cards);UpdateScroll();UpdateAnimation();if(EditingName){if(!Cards.Exists(c=>c.Id==editingId))FinishNameEdit(false);else PositionNameEditor();}Invalidate();}
     public void UpdateScroll(){AutoScrollMinSize=new Size(0,(int)(Math.Max(1,Cards.Count)*116*ScaleFactor));}
     protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);Focus();}
-    protected override void OnScroll(ScrollEventArgs e){base.OnScroll(e);Invalidate();}
+    protected override void OnMouseDoubleClick(MouseEventArgs e){base.OnMouseDoubleClick(e);if(e.Button==MouseButtons.Left)RequestRename(e);}
+    void RequestRename(MouseEventArgs e){float y=e.Y-AutoScrollPosition.Y;int index=(int)(y/(116*ScaleFactor));float local=y-index*116*ScaleFactor;if(index>=0&&index<Cards.Count&&local>=10*ScaleFactor&&local<=44*ScaleFactor&&e.X>=10*ScaleFactor&&e.X<ClientSize.Width-100*ScaleFactor)BeginNameEdit(Cards[index].Id);}
+    public void BeginNameEdit(string id){if(EditingName)FinishNameEdit(true);var item=Cards.Find(c=>c.Id==id);if(item==null)return;editingId=id;nameEditor.Text=item.Name;nameEditor.Font=new Font("Microsoft YaHei UI",16*ScaleFactor,FontStyle.Bold,GraphicsUnit.Pixel);PositionNameEditor();nameEditor.Show();nameEditor.BringToFront();nameEditor.Focus();nameEditor.SelectAll();}
+    void PositionNameEditor(){int index=Cards.FindIndex(c=>c.Id==editingId);if(index<0)return;nameEditor.SetBounds((int)(74*ScaleFactor),(int)(index*116*ScaleFactor+AutoScrollPosition.Y+15*ScaleFactor),Math.Max(50,(int)(ClientSize.Width-171*ScaleFactor)),(int)(25*ScaleFactor));}
+    public void FinishNameEdit(bool save){if(editingId==null)return;string id=editingId,text=nameEditor.Text.Trim();editingId=null;nameEditor.Hide();if(save&&NameCommitted!=null)NameCommitted(id,text);Invalidate();}
+    protected override void OnScroll(ScrollEventArgs e){FinishNameEdit(true);base.OnScroll(e);Invalidate();}
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;float s=ScaleFactor;
         if(Cards.Count==0){using(var font=new Font("Microsoft YaHei UI",10*s))TextRenderer.DrawText(g,"暂无连接设备\n连接后会自动显示",font,ClientRectangle,Color.FromArgb(143,160,181),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);return;}
-        using(var nameFont=new Font("Microsoft YaHei UI",10*s,FontStyle.Bold))using(var infoFont=new Font("Microsoft YaHei UI",8*s))using(var percentFont=new Font("Segoe UI",24*s,FontStyle.Bold)) {
-            for(int i=0;i<Cards.Count;i++) {
-                float y=i*116*s+AutoScrollPosition.Y;int width=ClientSize.Width-2;var item=Cards[i];var status=item.Status;int? percent=status.Battery==null?(int?)null:status.Battery.Percent;
-                Color color=percent.HasValue?(percent<=10?Color.FromArgb(244,84,84):Threshold>0&&percent<=Threshold?Color.FromArgb(255,181,91):Color.FromArgb(109,231,194)):Color.FromArgb(143,160,181);
-                using(var card=DrawingStyle.Round(new RectangleF(0,y,width,106*s),12*s))using(var fill=new SolidBrush(Color.FromArgb(27,38,53)))g.FillPath(fill,card);
-                TextRenderer.DrawText(g,item.Name,nameFont,new Rectangle((int)(14*s),(int)(y+12*s),(int)(width-113*s),(int)(25*s)),Color.FromArgb(226,237,246),TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
-                Color statusColor=status.Tone==1?Color.FromArgb(109,231,194):status.Tone==2?Color.FromArgb(255,181,91):Color.FromArgb(145,163,184);
-                TextRenderer.DrawText(g,status.Connection,infoFont,new Rectangle((int)(14*s),(int)(y+39*s),(int)(width-113*s),(int)(20*s)),statusColor,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
-                bool charging=status.ChargeText=="正在充电";
-                string detail=status.ChargeText!=null?"⚡ "+status.ChargeText+" · "+status.Source.Split(new[]{" · ⚡ "},StringSplitOptions.None)[0]:percent.HasValue?status.Source:(status.Detail??"").Contains("暂不支持")?"电量暂不支持":status.Detail;
-                float pulse=(float)(.5+.5*Math.Sin(ChargePhase*Math.PI*2));
-                Color detailColor=charging?Color.FromArgb(70+(int)(39*pulse),183+(int)(48*pulse),151+(int)(43*pulse)):Color.FromArgb(139,160,184);
-                TextRenderer.DrawText(g,detail,infoFont,new Rectangle((int)(14*s),(int)(y+61*s),width-(int)(28*s),(int)(18*s)),detailColor,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(g,percent.HasValue?percent.Value+"%":"--",percentFont,new Rectangle((int)(width-105*s),(int)(y+17*s),(int)(95*s),(int)(43*s)),color,TextFormatFlags.Right|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
-                using(var track=DrawingStyle.Round(new RectangleF(14*s,y+88*s,width-28*s,4*s),2*s))using(var fill=new SolidBrush(Color.FromArgb(49,64,83)))g.FillPath(fill,track);
-                if(percent.HasValue&&percent>0)using(var bar=DrawingStyle.Round(new RectangleF(14*s,y+88*s,Math.Max(4*s,(width-28*s)*percent.Value/100f),4*s),2*s))using(var fill=new SolidBrush(color))g.FillPath(fill,bar);
-                if(charging){
-                    var saved=g.Save();using(var track=DrawingStyle.Round(new RectangleF(14*s,y+88*s,width-28*s,4*s),2*s))g.SetClip(track);
-                    float sweepWidth=65*s,sweepX=14*s-sweepWidth+(width-28*s+sweepWidth*2)*ChargePhase;
-                    using(var shine=new System.Drawing.Drawing2D.LinearGradientBrush(new RectangleF(sweepX,y+88*s,sweepWidth,4*s),Color.Transparent,Color.Transparent,0f)){
-                        shine.InterpolationColors=new System.Drawing.Drawing2D.ColorBlend {Colors=new[]{Color.FromArgb(0,255,255,255),Color.FromArgb(220,235,255,248),Color.FromArgb(0,255,255,255)},Positions=new[]{0f,.5f,1f}};
-                        g.FillRectangle(shine,sweepX,y+88*s,sweepWidth,4*s);
-                    }g.Restore(saved);
-                }
+        for(int i=0;i<Cards.Count;i++){
+            float y=i*116*s+AutoScrollPosition.Y;
+            if(y+106*s>=0&&y<Height){
+                float from;var item=Cards[i];float level=item.Status.Battery==null?0:item.Status.Battery.Percent;
+                if(item.Id!=null&&starts.TryGetValue(item.Id,out from))level+=(from-level)*(float)Math.Pow(Math.Max(0,1-(DateTime.UtcNow-tween).TotalMilliseconds/450),3);
+                PanelArt.Card(g,item,y,ClientSize.Width-1,s,Threshold,ChargePhase,level,hoverIndex==i);
             }
         }
     }
 }
 
-sealed class BatteryWindow : Form {
+sealed partial class BatteryWindow : Form {
     readonly NotifyIcon tray=new NotifyIcon();
     readonly Dictionary<string,DeviceTray> deviceTrays=new Dictionary<string,DeviceTray>();
+    readonly Label options=new Label {Text="⚙  设置",TextAlign=ContentAlignment.MiddleCenter,Cursor=Cursors.Hand,ForeColor=PanelArt.Mint};
     readonly Label value=new Label(), connection=new Label(), state=new Label(), time=new Label();
     readonly Label batteryHeading=new Label(),connectionHeading=new Label();
     readonly RefreshIconButton refresh=new RefreshIconButton();
@@ -826,24 +818,33 @@ sealed class BatteryWindow : Form {
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;float s=displayScale;
         using(var border=DrawingStyle.Round(new RectangleF(.5f,.5f,ClientSize.Width-1,ClientSize.Height-1),18*s))using(var pen=new Pen(Color.FromArgb(52,65,84)))g.DrawPath(pen,border);
-        using(var badge=DrawingStyle.Round(new RectangleF(22*s,22*s,17*s,12*s),3*s))using(var pen=new Pen(accent,1.5f*s))g.DrawPath(pen,badge);
-        using(var brush=new SolidBrush(accent)){g.FillRectangle(brush,40*s,26*s,2*s,4*s);g.FillRectangle(brush,26*s,26*s,9*s,4*s);}
+        PanelArt.Box(g,new RectangleF(18*s,16*s,32*s,32*s),10*s,Color.FromArgb(112,243,207),Color.FromArgb(48,196,179));
+        var save=g.Save();g.ScaleTransform(s,s);
+        using(var pen=new Pen(BackColor,1.8f))using(var path=DrawingStyle.Round(new RectangleF(24,26,18,12),3)){
+            g.DrawPath(pen,path);g.DrawLine(pen,45,30,45,34);
+            pen.Width=2.3f;for(int i=0;i<3;i++)g.DrawLine(pen,28+i*4,29,28+i*4,35);
+        }
+        g.Restore(save);
     }
     bool StartupEnabled() {using(var k=Registry.CurrentUser.OpenSubKey(RunKey))return k!=null&&String.Equals(k.GetValue(RunName) as string,"\""+Application.ExecutablePath+"\" --tray",StringComparison.OrdinalIgnoreCase);}
     void SavePreferences() {try{prefs.Save();}catch{tray.ShowBalloonTip(3000,"设置未保存","程序目录不可写，请把工具放在可写文件夹。",ToolTipIcon.Warning);}}
+    int layoutRows=-1,layoutScale=-1;
     void ApplyAppearance() {
         int scale=prefs.Scale==80?80:prefs.Scale==125?125:100;
         float ratio=scale/100f;displayScale=ratio;
         int rows=Math.Min(3,Math.Max(1,overview.Cards.Count));int bodyHeight=rows*116;
-        SuspendLayout();ClientSize=new Size((int)(344*ratio),(int)((56+bodyHeight+38)*ratio));
-        int[,] boxes={{49,18,208,25},{304,15,24,28},{24,83,290,65},{30,227,284,24},{188,68,126,20},{22,282,290,20},{269,17,28,28},{30,67,125,22},{30,199,284,22}};
-        float[] sizes={10,15,36,10,8,8,10,9,9};
+        overview.Threshold=prefs.Threshold;
+        if(layoutRows==rows&&layoutScale==scale){Opacity=Math.Max(60,Math.Min(100,prefs.Opacity))/100.0;Invalidate();return;}
+        layoutRows=rows;layoutScale=scale;
+        SuspendLayout();ClientSize=new Size((int)(388*ratio),(int)((64+bodyHeight+36)*ratio));
+        int[,] boxes={{60,16,210,32},{340,13,32,32},{24,83,290,65},{30,227,284,24},{188,68,126,20},{22,282,290,20},{302,16,32,32},{30,67,125,22},{30,199,284,22}};
+        float[] sizes={13,16,36,10,8,8,10,9,9};
         for(int i=0;i<9;i++) {
             var c=Controls[i];c.SetBounds((int)(boxes[i,0]*ratio),(int)(boxes[i,1]*ratio),(int)(boxes[i,2]*ratio),(int)(boxes[i,3]*ratio));
-            var old=c.Font;c.Font=new Font(old.FontFamily,sizes[i]*ratio,old.Style);old.Dispose();
+            var old=c.Font;float px=sizes[i]*1.45f*ratio;if(old.Unit!=GraphicsUnit.Pixel||Math.Abs(old.Size-px)>.01f){c.Font=new Font(old.FontFamily,px,old.Style,GraphicsUnit.Pixel);if(!Object.ReferenceEquals(c.Font,old))old.Dispose();}
         }
-        overview.ScaleFactor=ratio;overview.Threshold=prefs.Threshold;overview.SetBounds((int)(16*ratio),(int)(56*ratio),(int)(312*ratio),(int)(bodyHeight*ratio));overview.UpdateScroll();
-        time.SetBounds((int)(22*ratio),(int)((56+bodyHeight+7)*ratio),(int)(300*ratio),(int)(22*ratio));
+        overview.ScaleFactor=ratio;overview.Threshold=prefs.Threshold;overview.SetBounds((int)(16*ratio),(int)(64*ratio),(int)(356*ratio),(int)(bodyHeight*ratio));overview.UpdateScroll();
+        time.SetBounds((int)(22*ratio),(int)((64+bodyHeight+1)*ratio),(int)(270*ratio),(int)(22*ratio)); options.SetBounds((int)(305*ratio),(int)((64+bodyHeight-2)*ratio),(int)(64*ratio),(int)(28*ratio)); if(options.Font.Size!=time.Font.Size || options.Font.Unit!=time.Font.Unit)options.Font=(Font)time.Font.Clone();
         Opacity=Math.Max(60,Math.Min(100,prefs.Opacity))/100.0;
         using(var round=DrawingStyle.Round(new RectangleF(0,0,Width,Height),18*ratio)){var oldRegion=Region;Region=new Region(round);if(oldRegion!=null)oldRegion.Dispose();}
         using(var round=DrawingStyle.Round(new RectangleF(0,0,refresh.Width,refresh.Height),8*ratio)){var oldRegion=refresh.Region;refresh.Region=new Region(round);if(oldRegion!=null)oldRegion.Dispose();}
@@ -852,23 +853,23 @@ sealed class BatteryWindow : Form {
         ResumeLayout();Invalidate();
     }
     public BatteryWindow(Func<bool,ConnectionMonitor.Status> reader=null) {
-        reads=new ReadCoordinator(reader??(force=>DeviceInventory.Read(force)));
+        reads=new ReadCoordinator(reader);
         Text="无线设备电量面板"; FormBorderStyle=FormBorderStyle.None;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        AutoScaleMode=AutoScaleMode.Dpi; ClientSize=new Size(344,312); BackColor=Color.FromArgb(20,28,40);DoubleBuffered=true;
+        AutoScaleMode=AutoScaleMode.Dpi; ClientSize=new Size(344,312); BackColor=Color.FromArgb(14,21,34);DoubleBuffered=true;
         ForeColor=Color.White; TopMost=true; ShowInTaskbar=false; StartPosition=FormStartPosition.Manual;
         Location=new Point(Screen.PrimaryScreen.WorkingArea.Right-364,Screen.PrimaryScreen.WorkingArea.Bottom-332);
         try {var p=File.ReadAllText(settings).Split(','); var point=new Point(int.Parse(p[0]),int.Parse(p[1]));
             foreach(var screen in Screen.AllScreens) if(screen.WorkingArea.IntersectsWith(new Rectangle(point,Size))) {Location=point;break;}
         } catch {}
         if(prefs.X!=-1&&prefs.Y!=-1)foreach(var screen in Screen.AllScreens)if(screen.WorkingArea.IntersectsWith(new Rectangle(prefs.X,prefs.Y,Width,Height))){Location=new Point(prefs.X,prefs.Y);break;}
-        var title=new Label {Text="设备总览",Font=new Font("Microsoft YaHei UI",10,FontStyle.Bold),ForeColor=Color.FromArgb(207,220,235)};
-        devicePicker.Items.Add(new DeviceEntry {Id="hi98",Name="HI98 Pro",Transport="2.4G"});devicePicker.SelectedIndex=0;
+        var title=new Label {TextAlign=ContentAlignment.MiddleLeft,Text="无线设备电量",Font=new Font("Microsoft YaHei UI",10,FontStyle.Bold),ForeColor=Color.FromArgb(238,246,255)};
+        devicePicker.Items.Add(new DeviceEntry {Id="hi98",Name=KeyboardIdentity.Resolve(null,prefs.KeyboardModel),Transport="2.4G"});devicePicker.SelectedIndex=0;
         devicePicker.SelectedIndexChanged+=(s,e)=>{if(!bindingDevices&&lastPrimary!=null)ShowStatus(lastPrimary);};
-        var hide=new Label {Text="×",Location=new Point(274,13),Size=new Size(26,28),Font=new Font("Segoe UI",17),Cursor=Cursors.Hand};
+        var hide=new Label {TextAlign=ContentAlignment.MiddleCenter,Text="×",Location=new Point(274,13),Size=new Size(26,28),Font=new Font("Segoe UI",17),Cursor=Cursors.Hand};
         hide.Click+=(s,e)=>Hide();
-        hide.AccessibleName="收起到托盘";hints.SetToolTip(hide,"收起到托盘 · 双击托盘可重新显示");
-        hide.MouseEnter+=(s,e)=>hide.ForeColor=accent;hide.MouseLeave+=(s,e)=>hide.ForeColor=Color.White;
+        hide.AccessibleName="收起到托盘";hints.SetToolTip(hide,"收起到托盘 · 单击托盘图标可重新显示");
+        hide.MouseEnter+=(s,e)=>hide.ForeColor=accent;hide.MouseLeave+=(s,e)=>hide.ForeColor=PanelArt.Ink;
         value.Text="--"; value.SetBounds(16,44,260,64); value.Font=new Font("Segoe UI",34,FontStyle.Bold); value.ForeColor=Color.FromArgb(96,222,170);
         connection.SetBounds(21,113,282,24);connection.Font=new Font("Microsoft YaHei UI",10,FontStyle.Bold);connection.Text="正在检测连接…";
         state.SetBounds(21,141,282,23); state.Font=new Font("Microsoft YaHei UI",9); state.Text="正在读取电量…";
@@ -879,14 +880,14 @@ sealed class BatteryWindow : Form {
         refresh.FlatAppearance.MouseOverBackColor=Color.FromArgb(44,66,83);refresh.FlatAppearance.MouseDownBackColor=Color.FromArgb(52,80,95);
         refresh.IsSpinning=()=>busy;refresh.Rotation=()=>refreshAngle;
         animation.Interval=30;animation.Tick+=(s,e)=>{refreshAngle=(refreshAngle+12)%360;animationTicks++;refresh.Invalidate();};
-        refresh.Click+=async(s,e)=>await RefreshBattery(true);hints.SetToolTip(refresh,"立即重新读取设备电量；自动采样间隔为 30 秒");
+        refresh.Click+=async(s,e)=>await RefreshBattery(true);hints.SetToolTip(refresh,"立即重新读取设备电量；自动刷新频率可在设置中调整");
         batteryHeading.Text="电量";connectionHeading.Text="连接状态";
         foreach(var heading in new[]{batteryHeading,connectionHeading}){heading.Font=new Font("Microsoft YaHei UI",9,FontStyle.Bold);heading.ForeColor=Color.FromArgb(158,179,202);heading.BackColor=Color.FromArgb(27,38,53);}
         foreach(var label in new[]{value,connection,state})label.BackColor=Color.FromArgb(27,38,53);
         state.TextAlign=ContentAlignment.MiddleRight;state.AutoEllipsis=true;connection.AutoEllipsis=true;
         Controls.AddRange(new Control[]{title,hide,value,connection,state,time,refresh,batteryHeading,connectionHeading,overview});
         foreach(var label in new[]{value,connection,state,batteryHeading,connectionHeading})label.Visible=false;
-        hints.SetToolTip(overview,"全部设备集中显示 · 设备较多时可滚动查看");
+        hints.SetToolTip(overview,"双击设备名称可修改 · 滚动查看更多设备");
         menu.Renderer=new DarkMenuRenderer();menu.Font=new Font("Microsoft YaHei UI",9);menu.ShowImageMargin=true;
         menu.Items.Add("显示 / 隐藏悬浮窗",null,(s,e)=>{if(Visible)Hide();else {Show();Activate();}});
         menu.Items.Add("立即刷新",null,async(s,e)=>await RefreshBattery(true));
@@ -896,24 +897,32 @@ sealed class BatteryWindow : Form {
         var opacityMenu=new ToolStripMenuItem("透明度");
         foreach(int level in new[]{60,80,100}) {int selected=level;var option=new ToolStripMenuItem(level+"%"){Checked=prefs.Opacity==level};option.Click+=(s,e)=>{prefs.Opacity=selected;foreach(ToolStripMenuItem i in opacityMenu.DropDownItems)i.Checked=i==option;ApplyAppearance();SavePreferences();};opacityMenu.DropDownItems.Add(option);}menu.Items.Add(opacityMenu);
         var alertMenu=new ToolStripMenuItem("低电量提醒");
-        foreach(int level in new[]{0,10,20,30}) {int selected=level;var option=new ToolStripMenuItem(level==0?"关闭提醒":level+"%"){Checked=prefs.Threshold==level};option.Click+=(s,e)=>{prefs.Threshold=selected;prefs.LowAlerted=false;foreach(ToolStripMenuItem i in alertMenu.DropDownItems)i.Checked=i==option;SavePreferences();};alertMenu.DropDownItems.Add(option);}menu.Items.Add(alertMenu);
+        foreach(int level in new[]{0,10,20,30}) {int selected=level;var option=new ToolStripMenuItem(level==0?"关闭提醒":level+"%"){Checked=prefs.Threshold==level};option.Click+=(s,e)=>{prefs.Threshold=selected;prefs.LowAlerted=false;foreach(ToolStripMenuItem i in alertMenu.DropDownItems)i.Checked=i==option;overview.Threshold=selected;overview.Invalidate();SyncDeviceTrays();SavePreferences();};alertMenu.DropDownItems.Add(option);}menu.Items.Add(alertMenu);
         trayOnly=new ToolStripMenuItem("启动时仅显示托盘"){Checked=prefs.TrayOnly,CheckOnClick=true};trayOnly.CheckedChanged+=(s,e)=>{prefs.TrayOnly=trayOnly.Checked;SavePreferences();};menu.Items.Add(trayOnly);
         startup=new ToolStripMenuItem("开机启动（登录后）"){Checked=StartupEnabled()};
         startup.Click+=(s,e)=>{try {using(var k=Registry.CurrentUser.CreateSubKey(RunKey)){if(StartupEnabled())k.DeleteValue(RunName,false);else k.SetValue(RunName,"\""+Application.ExecutablePath+"\" --tray");}startup.Checked=StartupEnabled();}catch{MessageBox.Show("无法修改开机启动设置。","HI98 Pro");}};menu.Items.Add(startup);
-        menu.Items.Add("查看诊断信息",null,(s,e)=>MessageBox.Show("无线设备电量面板 v2.13\n\n蓝牙：显示 Windows 提供的电量；未提供则显示 --。\nUSB 无线接收器：只有已适配型号可以读取电量。\n2.4G 接收器已插入，不代表外设一定在线。\n\nHI98 Pro 最近原始报文：\n"+ConnectionMonitor.LastRaw,"读取状态"));
-        if(prefs.TrayDesignVersion<1){if(prefs.TrayStyle==0)prefs.TrayStyle=3;prefs.TrayDesignVersion=1;}
-        var trayStyle=new ToolStripMenuItem("托盘显示");string[] styleNames={"大号数字","数字 + 电量条","电池图标","圆角电量牌（推荐）"};
-        for(int i=0;i<styleNames.Length;i++){int selected=i;var option=new ToolStripMenuItem(styleNames[i]){Checked=prefs.TrayStyle==i};option.Click+=(s,e)=>{prefs.TrayStyle=selected;foreach(ToolStripMenuItem item in trayStyle.DropDownItems)item.Checked=item==option;SyncDeviceTrays();SavePreferences();};trayStyle.DropDownItems.Add(option);}menu.Items.Add(trayStyle);
+        menu.Items.Add("查看诊断信息",null,(s,e)=>MessageBox.Show("无线设备电量面板 v2.16.4.0\n\n蓝牙：显示 Windows 提供的电量；未提供则显示 --。\nUSB 无线接收器：只有已适配型号可以读取电量。\n2.4G 接收器已插入，不代表外设一定在线。\n\nLEOBOG 键盘最近原始报文：\n"+ConnectionMonitor.LastRaw,"读取状态"));
+        if(prefs.TrayDesignVersion<2){if(prefs.TrayStyle==3)prefs.TrayStyle=4;prefs.TrayDesignVersion=2;}
+        var trayStyle=new ToolStripMenuItem("托盘显示");string[] styleNames={"大号数字","数字 + 电量条","电池图标","彩色电量牌","Win10 · 透明双色（推荐）","Win10 · 深色圆角","Win10 · 侧边电量条"};
+        foreach(int i in new[]{4,5,6,0,1,2,3}){int selected=i;var option=new ToolStripMenuItem(styleNames[i]){Checked=prefs.TrayStyle==i};option.Click+=(s,e)=>{prefs.TrayStyle=selected;foreach(ToolStripMenuItem item in trayStyle.DropDownItems)item.Checked=item==option;SyncDeviceTrays();SavePreferences();};trayStyle.DropDownItems.Add(option);}menu.Items.Add(trayStyle);
         menu.Items.Add(new ToolStripSeparator());
+
+        overview.NameCommitted+=(id,text)=>{if(lastPrimary==null||lastPrimary.Inventory==null)return;var device=lastPrimary.Inventory.Devices.Find(d=>d.Id==id);if(device==null)return;DeviceNames.Set(prefs.DeviceNames,device.NameKey??device.Id,text);SavePreferences();BindDevices(lastPrimary.Inventory);ShowStatus(lastPrimary);};
+        menu.Items.Add("设备自定义名称…",null,(s,e)=>EditDeviceName(null));
+        var keyboardModel=new ToolStripMenuItem("键盘型号（共享接收器）");
+        foreach(string model in new[]{"自动识别","HI75C","HI98 Pro"}){string selected=model=="自动识别"?"":model;var option=new ToolStripMenuItem(model){Checked=prefs.KeyboardModel==selected};option.Click+=async(s,e)=>{prefs.KeyboardModel=selected;foreach(ToolStripMenuItem child in keyboardModel.DropDownItems)child.Checked=child==option;SavePreferences();await RefreshBattery();};keyboardModel.DropDownItems.Add(option);}menu.Items.Add(keyboardModel);
+        menu.Items.Add("导出设备诊断",null,(s,e)=>{try{using(var save=new SaveFileDialog {Filter="文本文件|*.txt",FileName="无线电量诊断-v2.16.4.0.txt",InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.Desktop)})if(save.ShowDialog()==DialogResult.OK){var lines=new List<string>{"Version="+Application.ProductVersion,"Logitech="+LogitechBattery.Diagnostic};if(lastPrimary!=null&&lastPrimary.Inventory!=null)foreach(var d in lastPrimary.Inventory.Devices)lines.Add(d.Name+" | "+d.Transport+" | Battery="+(d.Percent.HasValue?d.Percent+"%":"--")+" | "+d.Note);File.WriteAllLines(save.FileName,lines);MessageBox.Show("诊断已保存。","设备诊断");}}catch(Exception err){MessageBox.Show("导出失败："+err.Message);}});
         menu.Items.Add("退出",null,(s,e)=>{exiting=true;Close();});
         ContextMenuStrip=menu; tray.ContextMenuStrip=menu; tray.Text="无线设备：正在扫描";
-        SetIcon(null); tray.Visible=true; tray.DoubleClick+=(s,e)=>{Show();Activate();};
+        glow.Tick+=(s,e)=>{if(exiting||glowFrames.Count==0)return;glowStep=(glowStep+1)%16;tray.Icon=glowFrames[8-Math.Abs(8-glowStep)];};
+        SetIcon(null); tray.Visible=true; SetupDesktop();
         foreach(Control c in Controls) if(c!=hide&&c!=refresh&&c!=overview) AttachDrag(c); AttachDrag(this);
-        timer.Interval=10000; timer.Tick+=async(s,e)=>await RefreshBattery();
+        timer.Interval=10000; timer.Tick+=async(s,e)=>{if(!retry.Enabled)await RefreshBattery();};
+        Controls.Add(options);options.Click+=(sender,args)=>OpenCenter(0); options.MouseEnter+=(sender,args)=>options.ForeColor=PanelArt.Ink;options.MouseLeave+=(sender,args)=>options.ForeColor=PanelArt.Mint;time.TextAlign=ContentAlignment.MiddleLeft;
         ApplyAppearance();
-        SavePreferences();
+        SavePreferences();StartMemory();
         Shown+=async(s,e)=>{if(prefs.TrayOnly||Array.IndexOf(Environment.GetCommandLineArgs(),"--tray")>=0)Hide();await RefreshBattery();if(!exiting)timer.Start();};
-        FormClosing+=(s,e)=>{if(!exiting){e.Cancel=true;Hide();return;} timer.Stop();animation.Stop();foreach(var item in deviceTrays.Values)item.Dispose();deviceTrays.Clear();tray.Visible=false;tray.Dispose();if(currentIcon!=null)currentIcon.Dispose();menu.Dispose();timer.Dispose();animation.Dispose();hints.Dispose();};
+        FormClosing+=(s,e)=>{if(!exiting){e.Cancel=true;Hide();return;} timer.Stop();retry.Stop();retry.Dispose();resumeCheck.Dispose();animation.Stop();DisposeDesktop();foreach(var item in deviceTrays.Values)item.Dispose();deviceTrays.Clear();tray.Visible=false;tray.Dispose();StopGlow();glow.Dispose();if(currentIcon!=null)currentIcon.Dispose();menu.Dispose();timer.Dispose();animation.Dispose();hints.Dispose();};
     }
     void AttachDrag(Control c) {
         c.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left&&!prefs.Locked)drag=Cursor.Position;};
@@ -930,20 +939,61 @@ sealed class BatteryWindow : Form {
     }
     string SelectedName {get{var d=devicePicker.SelectedItem as DeviceEntry;return d==null?"HI98 Pro":d.Name;}}
     void TrayText(string text){tray.Text=text.Length>63?text.Substring(0,60)+"…":text;}
+    readonly System.Windows.Forms.Timer glow=new System.Windows.Forms.Timer{Interval=160};
+    readonly List<Icon> glowFrames=new List<Icon>();
+    int glowStep;
+    [DllImport("user32.dll",EntryPoint="DestroyIcon")] static extern bool FreeGlowIcon(IntPtr icon);
+    void StopGlow(){
+        glow.Stop();glowStep=0;
+        foreach(var frame in glowFrames)frame.Dispose();glowFrames.Clear();
+    }
+    internal static Icon Frame(int? first,int? second,bool dual,int threshold,int style,bool light,int mask,int step){
+        int size=SystemInformation.SmallIconSize.Width;
+        using(var bmp=new Bitmap(size,size)){
+            using(var g=Graphics.FromImage(bmp))TrayFace.Desktop(g,size,first,second,dual,threshold,style,light,mask,step/8f);
+            IntPtr raw=bmp.GetHicon();
+            try{return (Icon)Icon.FromHandle(raw).Clone();}finally{FreeGlowIcon(raw);}
+        }
+    }
+    void SetGlow(int? first,int? second,bool dual,bool light,int mask){
+        for(int i=0;i<=8;i++)glowFrames.Add(Frame(first,second,dual,prefs.Threshold,prefs.TrayStyle,light,mask,i));
+        glow.Start();
+    }
     void SyncDeviceTrays() {
-        foreach(var item in deviceTrays.Values)item.Dispose();deviceTrays.Clear();
+        Individual();
         var cards=overview.Cards;int? first=cards.Count==0||cards[0].Status.Battery==null?(int?)null:cards[0].Status.Battery.Percent;
         int? second=cards.Count<2||cards[1].Status.Battery==null?(int?)null:cards[1].Status.Battery.Percent;
         bool light=TrayArtwork.LightTaskbar();
-        string signature=first+"/"+second+"/"+(cards.Count>=2)+"/"+prefs.Threshold+"/"+prefs.TrayStyle+"/"+light;
+        int mask=0;
+        if(!prefs.Separate&&prefs.TrayStyle>=4)for(int i=0;i<Math.Min(2,cards.Count);i++)if(cards[i].Status.ChargeText=="正在充电"&&cards[i].Status.Battery!=null)mask|=1<<i;
+        string signature=mask+"/"+first+"/"+second+"/"+(cards.Count>=2)+"/"+prefs.Threshold+"/"+prefs.TrayStyle+"/"+light;
         if(currentIcon==null||iconSignature!=signature){
             Icon next=TrayArtwork.Create(first,prefs.Threshold,prefs.TrayStyle,light,second,cards.Count>=2);
             tray.Icon=next;if(currentIcon!=null)currentIcon.Dispose();currentIcon=next;iconValue=first;iconSignature=signature;
+            StopGlow();if(mask!=0)SetGlow(first,second,cards.Count>=2,light,mask);
         }
-        var labels=new List<string>();for(int i=0;i<cards.Count;i++)labels.Add((i==0?"上：":i==1?"下：":"")+cards[i].Name+" "+(cards[i].Status.Battery==null?"--":cards[i].Status.Battery.Percent+"%")+(cards[i].Status.Source.Contains("充电")||cards[i].Status.Source.Contains("充满")?" "+cards[i].Status.Source.Replace("设备上报 · ",""):""));
+        var labels=new List<string>();for(int i=0;i<cards.Count;i++)labels.Add((i==0?"上：":i==1?"下：":"")+cards[i].Name+" "+(cards[i].Status.Battery==null?"--":cards[i].Status.Battery.Percent+"%")+(cards[i].Status.IsLast?"（上次）":cards[i].Status.Source.Contains("充电")||cards[i].Status.Source.Contains("充满")?" "+cards[i].Status.Source.Replace("设备上报 · ",""):""));
         TrayText(cards.Count==0?"无线设备：暂无连接设备":String.Join(" · ",labels.ToArray()));
     }
+    void ApplyDeviceNames(InventorySnapshot inventory){
+        if(inventory==null)return;if(prefs.DeviceNames==null)prefs.DeviceNames=new List<DeviceNameAlias>();
+        foreach(var item in inventory.Devices){
+            if(item.AutomaticName==null)item.AutomaticName=item.Name;
+            string automatic=item.Id=="hi98"&&item.Transport!="蓝牙"?KeyboardIdentity.Resolve(item.AutomaticName,prefs.KeyboardModel):item.AutomaticName;
+            item.Name=DeviceNames.Get(prefs.DeviceNames,item.NameKey??item.Id,automatic);
+        }
+    }
+    void EditDeviceName(string id){
+        if(lastPrimary==null||lastPrimary.Inventory==null||lastPrimary.Inventory.Devices.Count==0){MessageBox.Show("当前没有可命名的设备。");return;}
+        var devices=lastPrimary.Inventory.Devices;
+        var labels=new List<string>();var aliases=new List<string>();foreach(var device in devices){labels.Add(device.Name);aliases.Add(DeviceNames.Get(prefs.DeviceNames,device.NameKey??device.Id,""));}
+        int selected=devices.FindIndex(d=>d.Id==id);
+        using(var dialog=new NameEditorDialog(labels,aliases,selected<0?0:selected)){
+            if(dialog.ShowDialog(this)==DialogResult.OK){var device=devices[dialog.SelectedDevice];try{DeviceNames.Set(prefs.DeviceNames,device.NameKey??device.Id,dialog.CustomName);SavePreferences();BindDevices(lastPrimary.Inventory);ShowStatus(lastPrimary);}catch(Exception error){MessageBox.Show(error.Message,"名称未保存");}}
+        }
+    }
     void BindDevices(InventorySnapshot inventory) {
+        ApplyDeviceNames(inventory);
         if(inventory==null)return;bindingDevices=true;
         try {
             devicePicker.BeginUpdate();devicePicker.Items.Clear();int selected=0;
@@ -961,15 +1011,18 @@ sealed class BatteryWindow : Form {
     ConnectionMonitor.Status DeviceStatusCore(ConnectionMonitor.Status primary,DeviceEntry entry) {
         if(entry==null)return primary;
         if(entry.Id=="hi98") {
+            if(entry.Transport=="蓝牙"&&entry.Connected==false&&primary.Battery==null)return new ConnectionMonitor.Status{Connection="蓝牙 · 已断开",Detail=entry.Note};
             if(entry.Transport=="蓝牙"&&entry.Connected==true&&entry.Percent.HasValue)return new ConnectionMonitor.Status {Connection="蓝牙 · 已连接",Detail=entry.Note,Battery=new Receiver.Reading {Percent=entry.Percent.Value},Tone=1,SampleTime=primary.Inventory.Scanned,DeviceName=entry.Name,Source=entry.BatterySource};
             return primary;
         }
         if(entry.Transport=="蓝牙")return new ConnectionMonitor.Status {Connection=entry.Connected==true?"蓝牙 · 已连接":entry.Connected==false?"蓝牙 · 未连接":"蓝牙 · 状态未知",Detail=entry.Note,Battery=entry.Connected==true&&entry.Percent.HasValue?new Receiver.Reading {Percent=entry.Percent.Value}:null,Tone=entry.Connected==true?1:0,SampleTime=primary.Inventory.Scanned,DeviceName=entry.Name,Source=entry.BatterySource};
+        if(entry.IsLogitech)return new ConnectionMonitor.Status {Connection=entry.Transport+" · 设备已响应",Detail=entry.Note,Battery=entry.Percent.HasValue?new Receiver.Reading {Percent=entry.Percent.Value}:null,Tone=entry.Percent.HasValue?1:2,SampleTime=entry.SampledAt,DeviceName=entry.Name,Source=entry.BatterySource};
         if(entry.StandardPaths.Count>0)return new ConnectionMonitor.Status {Connection=entry.Transport+(entry.Percent.HasValue?" · 已读取电量":" · 电量暂不可读取"),Detail=entry.Note,Battery=entry.Percent.HasValue?new Receiver.Reading {Percent=entry.Percent.Value}:null,Tone=entry.Percent.HasValue?1:2,SampleTime=entry.SampledAt,DeviceName=entry.Name,Source="标准 HID 上报"};
         if(entry.ReaderPath!=null)return new ConnectionMonitor.Status {Connection=entry.ChargeViaUsb?"2.4G · 接收器已插入":entry.Transport+(entry.Percent.HasValue?" · 设备已响应":" · 连接未确认"),Detail=entry.Note,Battery=entry.Percent.HasValue?new Receiver.Reading {Percent=entry.Percent.Value}:null,Tone=entry.Percent.HasValue?1:2,SampleTime=entry.SampledAt,DeviceName=entry.Name,Source="设备上报"+(entry.ChargeText==null?"":" · ⚡ "+entry.ChargeText)};
         return new ConnectionMonitor.Status {Connection=entry.Transport+" · 接收器已插入",Detail=entry.Note,Tone=2,DeviceName=entry.Name};
     }
     void ShowStatus(ConnectionMonitor.Status primary) {
+        ApplyDeviceNames(primary.Inventory);
         var result=primary;
         connection.Text=result.Connection;state.Text=result.Detail;
         hints.SetToolTip(state,result.Detail);hints.SetToolTip(connection,result.Connection);
@@ -981,38 +1034,41 @@ sealed class BatteryWindow : Form {
         value.ForeColor=r.Percent<=10?Color.FromArgb(244,84,84):prefs.Threshold>0&&r.Percent<=prefs.Threshold?Color.FromArgb(255,181,91):Color.FromArgb(109,231,194);
         accent=value.ForeColor;state.Text=result.Source;
         hints.SetToolTip(state,result.Detail);RenderOverview(primary);
-        if(result.Fresh){bool old=prefs.LowAlerted;if(prefs.ShouldNotify(r.Percent))tray.ShowBalloonTip(5000,"键盘电量偏低","HI98 Pro 剩余 "+r.Percent+"%，请及时充电。",ToolTipIcon.Warning);if(old!=prefs.LowAlerted)SavePreferences();}
+        if(result.Fresh){bool old=prefs.LowAlerted;if(prefs.ShouldNotify(r.Percent))(deviceTrays.ContainsKey("hi98")?deviceTrays["hi98"].Notify:tray).ShowBalloonTip(5000,"键盘电量偏低",SelectedName+" 剩余 "+r.Percent+"%，请及时充电。",ToolTipIcon.Warning);if(old!=prefs.LowAlerted)SavePreferences();}
     }
     void RenderOverview(ConnectionMonitor.Status primary) {
         var cards=new List<OverviewItem>();
-        if(primary.Inventory!=null)foreach(var entry in primary.Inventory.Devices){var status=StatusForDevice(primary,entry);bool? online=entry.Transport=="蓝牙"?entry.Connected:entry.Id=="hi98"?(bool?)(primary.Tone==1):entry.ReaderPath!=null?(bool?)entry.Percent.HasValue:true;cards.Add(new OverviewItem {Id=entry.Id,Name=entry.Name,Transport=entry.Transport,Status=status,Online=online});}
+        if(primary.Inventory!=null)foreach(var entry in primary.Inventory.Devices){var status=StatusForDevice(primary,entry);bool? online=entry.Transport=="蓝牙"?entry.Connected:entry.Id=="hi98"?(bool?)(primary.Tone==1):entry.ReaderPath!=null?(bool?)entry.Percent.HasValue:true;bool pending=status.Battery==null&&entry.Connected!=false&&(entry.Id=="hi98"||entry.IsG3m||entry.ReaderPath!=null);
+            cards.Add(new OverviewItem {Id=entry.Id,Name=entry.Name,Transport=entry.Transport,Status=status,Online=pending?(bool?)null:online,Pending=pending});}
         if(primary.Inventory==null)cards.Add(new OverviewItem {Id="hi98",Name="HI98 Pro",Status=primary,Online=primary.Tone==1});
+        if(primary.Inventory!=null)memory.Apply(cards,primary.Inventory,DateTime.UtcNow);
         cards=presence.Update(cards,DevicePresence.Now,primary.Inventory==null||String.IsNullOrEmpty(primary.Inventory.Warning),primary.Inventory==null?(bool?)null:primary.Inventory.UsbOk,primary.Inventory==null?(bool?)null:primary.Inventory.BluetoothOk);
-        overview.SetCards(cards);ApplyAppearance();
+        cards=cards.OrderBy(c=>{int pos=prefs.Order.IndexOf(c.Id);return pos<0?int.MaxValue:pos;}).ToList();overview.SetCards(cards);ApplyAppearance();
         int? lowest=null;var summaries=new List<string>();
         foreach(var card in cards){var b=card.Status.Battery;summaries.Add(card.Name+" "+(b==null?"--":b.Percent+"%"));if(b!=null&&(!lowest.HasValue||b.Percent<lowest.Value))lowest=b.Percent;}
         SyncDeviceTrays();
         accent=lowest.HasValue?lowest<=10?Color.FromArgb(244,84,84):prefs.Threshold>0&&lowest<=prefs.Threshold?Color.FromArgb(255,181,91):Color.FromArgb(109,231,194):Color.FromArgb(151,164,184);
         time.Text="共 "+cards.Count+" 个设备 · 检测于 "+DateTime.Now.ToString("HH:mm:ss");
-        hints.SetToolTip(overview,"单个托盘图标：上行为第一台，下行为第二台 · "+(primary.Inventory==null?"":primary.Inventory.Warning));Invalidate();
+        hints.SetToolTip(overview,"双击名称可修改 · "+(primary.Inventory==null?"":primary.Inventory.Warning));Invalidate();
     }
-    async Task RefreshBattery(bool force=false) {
-        if(busy||exiting)return;busy=true;refresh.Enabled=false;refreshAngle=30;animation.Start();refresh.Invalidate();hints.SetToolTip(refresh,"正在刷新…");
+    async Task RefreshBattery(bool force=false,bool isRetry=false,bool resumed=false) {
+        if(busy||exiting)return;bool exception=false;var targets=resumed?new HashSet<string>(retryCounts.Keys):isRetry?new HashSet<string>(retryCounts.Where(p=>p.Value<3).Select(p=>p.Key)):null;if(force&&!isRetry)retryCounts.Clear();busy=true;refresh.Enabled=false;refreshAngle=30;animation.Start();refresh.Invalidate();hints.SetToolTip(refresh,"正在刷新…");
         try {
-            var result=await reads.Read(force,readTimeout); if(exiting||IsDisposed)return;
-            lastPrimary=result;BindDevices(result.Inventory);ShowStatus(result);
+            var result=await reads.Read(force,readTimeout,targets); if(exiting||IsDisposed)return;
+            lastPrimary=result;BindDevices(result.Inventory);ShowStatus(result);history.Record(result.Inventory==null?overview.Cards:overview.Cards.Where(c=>result.Inventory.Devices.Exists(d=>d.Id==c.Id)).ToList());
         } catch(Exception e) {
             if(exiting||IsDisposed)return;
-            value.Text="--";value.ForeColor=Color.FromArgb(151,164,184);state.Text=e is IOException||e is TimeoutException?e.Message:"读取失败，请稍后刷新";
+            exception=true;value.Text="--";value.ForeColor=Color.FromArgb(151,164,184);state.Text=e is IOException||e is TimeoutException?e.Message:"读取失败，请稍后刷新";
             hints.SetToolTip(state,state.Text);
             connection.Text="连接状态暂不可用";
             time.Text=lastSuccess==default(DateTime)?"右键可刷新 · 键盘休眠时可能无响应":"上次成功读取 "+lastSuccess.ToString("HH:mm:ss");
-            var failed=new List<OverviewItem>();foreach(var card in overview.Cards)failed.Add(new OverviewItem {Id=card.Id,Name=card.Name,Status=new ConnectionMonitor.Status {Connection="连接状态暂不可用",Detail=state.Text}});
+            var failed=new List<OverviewItem>();foreach(var card in overview.Cards)failed.Add(new OverviewItem {Id=card.Id,Name=card.Name,Transport=card.Transport,Status=new ConnectionMonitor.Status {Connection="连接状态暂不可用",Detail=state.Text}});
+            memory.Apply(failed,null,DateTime.UtcNow);
             if(failed.Count==0)failed.Add(new OverviewItem {Name="设备扫描",Status=new ConnectionMonitor.Status {Connection="扫描未完成",Detail=state.Text}});
-            overview.SetCards(failed);ApplyAppearance();time.Text="刷新失败 · 点击右上角重试";
+            overview.SetCards(failed);history.Record(failed);ApplyAppearance();time.Text=failed.Exists(c=>c.Status.IsLast)?"显示上次电量 · 等待更新":"刷新失败 · 点击右上角重试";
             SyncDeviceTrays();
             accent=Color.FromArgb(151,164,184);Invalidate();
-        } finally {busy=false;if(!exiting&&!IsDisposed){animation.Stop();refreshAngle=30;refresh.Enabled=true;refresh.Invalidate();hints.SetToolTip(refresh,"刷新电量和连接状态");}}
+        } finally {busy=false;if(!exiting&&!IsDisposed){Schedule();PlanRetry(isRetry,exception);animation.Stop();refreshAngle=30;refresh.Enabled=true;refresh.Invalidate();hints.SetToolTip(refresh,"刷新电量和连接状态");}}
     }
     public async Task Snapshot(string path) { while(busy)await Task.Delay(50);await RefreshBattery();using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,new Rectangle(0,0,Width,Height));b.Save(path);}exiting=true;Close(); }
     public async Task DeviceSelectionCheck(string directory) {
@@ -1024,6 +1080,18 @@ sealed class BatteryWindow : Form {
         inventory.Devices.Add(new DeviceEntry {Id="fixture:usb",Name="TEST C 接收器",Transport="2.4G",Note="接收器已插入 · 电量暂不支持"});
         lastPrimary=new ConnectionMonitor.Status {Connection="2.4G · 接收器已响应",Battery=new Receiver.Reading {Percent=98},Inventory=inventory,Tone=1};BindDevices(inventory);
         ShowStatus(lastPrimary);
+        DeviceNames.Set(prefs.DeviceNames,"hi98","我的测试键盘");BindDevices(inventory);ShowStatus(lastPrimary);
+        if(overview.Cards.Find(card=>card.Id=="hi98").Name!="我的测试键盘"||!tray.Text.Contains("我的测试键盘")||iconValue!=98)throw new Exception("Custom device name display or battery changed");
+        DeviceNames.Set(prefs.DeviceNames,"hi98","");BindDevices(inventory);ShowStatus(lastPrimary);
+        if(overview.Cards.Find(card=>card.Id=="hi98").Name!="HI98 Pro")throw new Exception("Automatic name restoration failed");
+        overview.BeginNameEdit("hi98");overview.EditingText="原位编辑测试";ShowStatus(lastPrimary);
+        if(!overview.EditingName||overview.EditingText!="原位编辑测试")throw new Exception("Refresh interrupted inline editing");
+        using(var image=new Bitmap(Width,Height)){DrawToBitmap(image,ClientRectangle);image.Save(Path.Combine(directory,"inline-name-edit.png"));}
+        overview.FinishNameEdit(false);if(inventory.Devices[0].Name!="HI98 Pro")throw new Exception("Cancelled edit changed name");
+        overview.BeginNameEdit("hi98");overview.EditingText="我的键盘";overview.FinishNameEdit(true);
+        if(inventory.Devices[0].Name!="我的键盘"||!tray.Text.Contains("我的键盘")||iconValue!=98)throw new Exception("Inline save failed");
+        overview.BeginNameEdit("hi98");overview.EditingText="";overview.FinishNameEdit(true);
+        if(inventory.Devices[0].Name!="HI98 Pro")throw new Exception("Inline reset failed");
         foreach(int size in new[]{16,32,128})using(var preview=TrayArtwork.Render(size,98,20,3,false,73,true))preview.Save(Path.Combine(directory,"combined-tray-"+size+".png"));
         if(overview.Cards.Count!=4||overview.Cards[0].Status.Battery.Percent!=98||overview.Cards[1].Status.Battery.Percent!=73)throw new Exception("Overview values mixed");
         if(overview.Cards[2].Status.Battery!=null||overview.Cards[3].Status.Battery!=null)throw new Exception("Disconnected or unknown battery fabricated");
@@ -1035,7 +1103,11 @@ sealed class BatteryWindow : Form {
         if(deviceTrays.Count!=0||iconValue!=98||!tray.Text.Contains("73%"))throw new Exception("Removed device tray not disposed");
         inventory.Devices[1].Percent=72;ShowStatus(lastPrimary);
         if(iconValue!=98||!tray.Text.Contains("72%"))throw new Exception("Per-device update mixed");
-        prefs.TrayStyle=(prefs.TrayStyle+1)%4;SyncDeviceTrays();
+        foreach(int style in new[]{4,5,6,0,1,2,3}){
+            prefs.TrayStyle=style;SyncDeviceTrays();
+            if(currentIcon==null)throw new Exception("Tray style switch failed");
+        }
+        prefs.TrayStyle=4;SyncDeviceTrays();
         var cachedIcon=currentIcon;SyncDeviceTrays();if(!Object.ReferenceEquals(cachedIcon,currentIcon))throw new Exception("Unchanged tray artwork recreated");
         inventory.Devices[1].Percent=71;ShowStatus(lastPrimary);if(Object.ReferenceEquals(cachedIcon,currentIcon))throw new Exception("Changed second value did not redraw tray");
         var standardFixture=new DeviceEntry {Id="fixture:standard",Name="TEST 标准电量设备",Transport="USB HID",Percent=38,Note="TEST 标准 HID 电量"};standardFixture.StandardPaths.Add("fixture-path");inventory.Devices.Add(standardFixture);ShowStatus(lastPrimary);
@@ -1043,14 +1115,28 @@ sealed class BatteryWindow : Form {
         if(standardCard==null||standardCard.Status.Battery==null||standardCard.Status.Battery.Percent!=38||standardCard.Status.Source!="标准 HID 上报")throw new Exception("Standard HID reading missing from overview");
         standardFixture.Percent=null;ShowStatus(lastPrimary);if(overview.Cards.Find(card=>card.Id=="fixture:standard").Status.Battery!=null)throw new Exception("Standard HID failure retained stale percent");
         var savedCards=new List<OverviewItem>(overview.Cards);
+        await SuiteCheck(directory);var low=new List<OverviewItem>();
+        foreach(int level in new[]{8,18,65})low.Add(new OverviewItem{Id="fixture:"+level,Name="测试鼠标 "+level,Online=true,Status=new ConnectionMonitor.Status{Connection="蓝牙 · 已连接",Battery=new Receiver.Reading{Percent=level}}});
+        overview.SetCards(low);ApplyAppearance();overview.Threshold=20;
+        using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,ClientRectangle);b.Save(Path.Combine(directory,"levels.png"));}
         var chargingCards=new List<OverviewItem>{new OverviewItem {Id="fixture:keyboard",Name="TEST 键盘",Status=new ConnectionMonitor.Status {Connection="TEST · 已连接",Battery=new Receiver.Reading {Percent=100},ChargeText="正在充电"}},new OverviewItem {Id="fixture:headset",Name="TEST 耳机",Status=new ConnectionMonitor.Status {Connection="TEST · 蓝牙已连接",Battery=new Receiver.Reading {Percent=73},ChargeText="正在充电"}}};
-        overview.SetCards(chargingCards);ApplyAppearance();int chargeTicks=overview.ChargeTicks;await Task.Delay(180);
+        overview.SetCards(chargingCards);ApplyAppearance();SyncDeviceTrays();
+        if(!glow.Enabled||glowFrames.Count!=9)throw new Exception("Charging frames missing");
+        await Task.Delay(380);if(glowStep==0)throw new Exception("Tray pulse stalled");
+        chargingCards[0].Status.ChargeText=null;SyncDeviceTrays();
+        if(!glow.Enabled||!iconSignature.StartsWith("2/"))throw new Exception("Second device charge state");
+        chargingCards[0].Status.ChargeText="正在充电";SyncDeviceTrays();
+        prefs.Separate=true;SyncDeviceTrays();await Task.Delay(200);
+        if(deviceTrays.Count!=2||glow.Enabled)throw new Exception("Independent charging");
+        prefs.Separate=false;SyncDeviceTrays();Schedule();
+        if(timer.Interval!=8000)throw new Exception("Smart interval");
+        int chargeTicks=overview.ChargeTicks;await Task.Delay(180);
         if(!overview.ChargeAnimating||overview.ChargeTicks-chargeTicks<2)throw new Exception("Shared charging animation did not advance");
         for(int frame=0;frame<2;frame++){overview.ChargePhase=frame==0?.25f:.6f;using(var b=new Bitmap(Width,Height)){DrawToBitmap(b,ClientRectangle);b.Save(Path.Combine(directory,"charge-frame-"+frame+".png"));}}
-        overview.Visible=false;if(overview.ChargeAnimating)throw new Exception("Hidden panel kept charging animation running");overview.Visible=true;
+        overview.Visible=false;SyncDeviceTrays();if(!glow.Enabled)throw new Exception("Tray pulse stopped while charging");if(overview.ChargeAnimating)throw new Exception("Hidden panel kept charging animation running");overview.Visible=true;
         if(!overview.ChargeAnimating)throw new Exception("Charging animation did not resume");
         chargingCards[0].Status.ChargeText="已充满";chargingCards[1].Status.ChargeText=null;overview.SetCards(chargingCards);
-        if(overview.ChargeAnimating)throw new Exception("Full or unknown charge state animated");overview.SetCards(savedCards);
+        SyncDeviceTrays();if(glow.Enabled||glowFrames.Count!=0)throw new Exception("Tray pulse still active");if(overview.ChargeAnimating)throw new Exception("Full or unknown charge state animated");overview.SetCards(savedCards);
         File.WriteAllText(Path.Combine(directory,"verification.txt"),"PASS: single combined tray, top/bottom percentages and tooltip updates; unknown suppression, removed devices and scrolling. Bluetooth simulated.");exiting=true;Close();
     }
     async Task WaitIdle() {
@@ -1109,6 +1195,10 @@ sealed class BatteryWindow : Form {
 
 static class Program {
     [STAThread] static int Main(string[] args) {
+        if(args.Length>1&&args[0]=="--name-dialog-preview"){
+            Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+            using(var dialog=new NameEditorDialog(new List<string>{"HI75C","罗技 GPW 2"},new List<string>{"我的机械键盘",""},0)){dialog.Shown+=(s,e)=>dialog.BeginInvoke(new Action(()=>{using(var bitmap=new Bitmap(dialog.Width,dialog.Height)){dialog.DrawToBitmap(bitmap,dialog.ClientRectangle);bitmap.Save(args[1]);}dialog.Close();}));Application.Run(dialog);}return 0;
+        }
         if(args.Length>1&&args[0]=="--standard-hid-probe") {
             DeviceInventory.Get(true);var lines=new List<string>();int fields=0;
             foreach(var pair in StandardHidBattery.Diagnostics){var parts=pair.Key.Split('#');lines.Add((parts.Length>1?parts[1]:"HID")+" | "+pair.Value);if(pair.Value.IndexOf("batteryFields=0",StringComparison.Ordinal)<0&&pair.Value.IndexOf("batteryFields=",StringComparison.Ordinal)>=0)fields++;}
@@ -1162,7 +1252,7 @@ static class Program {
             BluetoothSupplement.Verify();
             G3mPresentation.Verify();
             ChargeStatus.Verify();KnownReceivers.Verify();
-            StandardHidBattery.Verify();
+            StandardHidBattery.Verify();LogitechBattery.Verify();KeyboardIdentity.Verify();DeviceNames.Verify();
             byte[] b={19,74,1,0,2,100,1,0,0,0,0,0,0,0,0,0,0,0,0,197};
             if(Receiver.Parse(b,20).Percent!=100)return 1;
             if(ConnectionMonitor.DisplayPercent(Receiver.Parse(b,20))!="100%"||ConnectionMonitor.DisplayPercent(null)!="--")return 10;
@@ -1184,7 +1274,7 @@ static class Program {
             pref.Threshold=0;if(pref.ShouldNotify(0))return 9;
             return 0;
         }
-        bool created;using(var mutex=new Mutex(true,"Local\\HI98ProBattery_Standalone",out created)) {
+        bool created;using(var mutex=new Mutex(true,"Local\\HI98ProBattery_Standalone"+(args.Length>1&&(args[0]=="--devices-test"||args[0]=="--animation-test"||args[0]=="--ui-test")?"_Test":""),out created)) {
             if(!created)return 0;Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             bool animationTest=args.Length>1&&args[0]=="--animation-test",deviceTest=args.Length>1&&args[0]=="--devices-test";
             if(args.Length>0&&(args[0]=="--ui-test"||args[0]=="--snapshot"||animationTest||deviceTest))Application.ThreadException+=(s,e)=>{File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ui-error.txt"),e.Exception.ToString());Environment.Exit(1);};

@@ -34,3 +34,18 @@
 - 空容器、全 F 容器及本机出现的异常共享容器值不用于关联。USB 优先使用实际物理根设备路径。
 
 硬件电量、USB 接收器存在和蓝牙连接状态是不同证据。软件不通过修改灯光、按键、DPI、休眠设置或固件来检测电量。
+
+## 罗技 HID++ 2.x 适配预览（2.14.0）
+
+参考 Logitech 自描述协议 https://github.com/Logitech/cpg-docs/tree/master/hidpp20 和 Linux HID++ 驱动中的电量字段定义 https://github.com/torvalds/linux/blob/master/drivers/hid/hid-logitech-hidpp.c 。此处独立实现，不复制驱动实现。
+只打开 VID 046D、vendor FF00 usage 2、输入/输出 20 字节的 HID++ 长报告集合。仅发送 root ping/getFeature、DeviceName 只读功能，以及 BatteryLevelStatus(1000) / UnifiedBattery(1004) 查询。软件编号轮换，严格匹配报告长度、设备槽位、功能索引和完整 function/software ID；忽略事件和其他应用响应。350ms 每次 I/O 超时取消，每接口一个后台任务、全局两个，完成后缓存 30 秒；失败清空旧数据。
+1004 仅在 capability state-of-charge 位声明时使用 0..100 百分比；档位不换算。1000 充电中的 0 视为未知，明确 complete 状态才报告 100。未知/不支持的设备不制造电量。名称功能不可用时使用罗技设备及槽位，绝不声称识别了具体型号。蓝牙仍走 Windows 原路径。没有实物设备，因此仅经过模拟协议测试；G HUB 的有效 Logitech 签名并非硬件兼容性证明。
+
+### GPW 2 预览补充（2.14.1）
+GPW 2 指原款 G PRO X SUPERLIGHT，不等于 SUPERLIGHT 2。公开设备协议记录含 Unified Battery 1004：https://github.com/pwr-Solaar/Solaar/issues/3005 。依设备查询功能表，不硬编码特征索引或将接收器 PID 当作已确认的配对鼠标型号。只在设备实际返回匹配的完整名称时显示 GPW 2 别名。Windows 可能将 7 字节短报文填充为 20 字节，匹配允许此布局，但只取 3 字节短报文参数。软件事务编号在 1..15 间轮换，ping nonce 随机；相关错误响应立即触发该功能失败，继续其他已支持电量功能。没有本机 GPW 2 实测，不保证固件、接收器或 G HUB 并发兼容。
+
+### 反馈修复预览 2.14.2
+
+3554:FA09 并不能唯一标识 HI98 Pro；HI75C Pro 独立驱动也报告此接收器 ID：https://github.com/x0sman/better-hi75c-pro-driver 。因此改为解析产品型号；无法识别时显示“型号未确认”，用户可在托盘右键“键盘型号（共享接收器）”选择 HI75C / HI98 Pro；此设置仅控制显示名称，不改变电量协议。
+罗技查询把同一 HID interface 的 FF00 usage 1 短 collection 与 usage 2 长 collection 配对。通过完整设备实例路径移除 colXX 后严格比较，不按 VID/PID 跨设备合并；只读查询同时监听两侧回复，过滤其他软件和事件，finally 取消并完成未结束读取。无实机，不能视为 GPW 2 已修复成功。
+测试者可右键“导出设备诊断”，保存后反馈文件以确认软件版本、接口发现及查询结果；不导出 USB 序列号和完整路径。若仍只有 USB Receiver 卡片，先检查是否运行了此前 v2.13 正式版，而非包含罗技模块的预览版。
